@@ -6,19 +6,17 @@ proposes a post-quantum scheme for Bitcoin.*
 In August 2026 Blockstream [benchmarked post-quantum hash-based signatures on hardware
 wallets][bs]. They measured Jade Plus, Trezor Safe 3/5/7, BitBox02 Nova and Ledger Nano
 gen5/S+. The conclusion: today's devices can produce SLH-DSA, SPHINCS+ and SHRINCS
-signatures, though some take minutes. Coinkite then [ported the same benchmark to
-COLDCARD][ccblog] ([Coldcard/firmware#882][ccpr]). Its STM32L4S5 has a SHA-256 hardware
-block, and with it COLDCARD signs every scheme in seconds.
+signatures, though on 70–240 MHz microcontrollers some take minutes.
 
 This document asks the same question for SeedSigner. SeedSigner is a different kind of
 device: a Raspberry Pi Zero (Broadcom BCM2835, one ARM1176JZF-S core at 1 GHz, 512 MB RAM)
-running Linux and Python. It has no SHA-256 hardware. It does have a clock roughly 8× faster
-than an STM32L4S5, plenty of RAM, and a system OpenSSL with hand-written ARM assembly for
-SHA-256.
+running Linux and Python. It has no SHA-256 hardware. It does have a clock several times
+faster than a typical wallet microcontroller, plenty of RAM, and a system OpenSSL with
+hand-written ARM assembly for SHA-256.
 
 The benchmark lives in [`tools/pq_bench`](../tools/pq_bench/README.md). It uses the same
-reference C code, schemes, seeds and messages as Coldcard's branch, and its keys and
-signatures match Coldcard's bit for bit.
+reference C code and schemes as Blockstream's benchmark, and its keys and signatures match
+published reference test vectors bit for bit.
 
 > **Status of the numbers below.** The real-hardware column, measured on an actual Pi Zero,
 > is **not filled in yet**. This branch was developed without a SeedSigner at hand. What is
@@ -40,8 +38,8 @@ signatures match Coldcard's bit for bit.
 ## Signature generation
 
 Cold mode: every signature recomputes everything from the seed, with no cached trees.
-Blockstream measured the same way. Device figures are from [Blockstream][bs] and
-[Coinkite][ccblog].
+Blockstream measured the same way. Figures for other devices are published data from
+[Blockstream][bs] and, for COLDCARD, [Coinkite][ccblog].
 
 | Scheme | Size | **SeedSigner (Pi Zero), projected** | SeedSigner (Pi Zero), measured | COLDCARD | Jade Plus | Trezor Safe 3/5/7 | BitBox02 Nova | Ledger Nano gen5/S+ |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -55,9 +53,9 @@ Blockstream measured the same way. Device figures are from [Blockstream][bs] and
 SHRINCS-L with swn=140 overgrinds: the signer searches for a WOTS+C digest whose digit sum
 is exactly 140. The search length depends on the message. Over the 100 fixed samples, single
 signatures took from 0.06 s to 13.5 s on the Neoverse-N1 test machine. The 100 signatures took
-**674,680,356 grinding trials** in total. Coinkite reports the same figure ("675 million")
-for COLDCARD, because both harnesses use the same seeds and messages. On the Neoverse-N1
-the Pi Zero build ran 1.88 M trials/s; COLDCARD reports about 596,000 trials/s.
+**674,680,356 grinding trials** in total. The seeds and messages fix this workload, so any
+device running the same samples does the same work. On the Neoverse-N1 the Pi Zero build ran
+1.88 M trials/s.
 
 ## Key generation
 
@@ -69,9 +67,9 @@ the Pi Zero build ran 1.88 M trials/s; COLDCARD reports about 596,000 trials/s.
 | SHRINCS-B | **~1.4 s** | *pending* | 0.97 s | 18.87 s | 22.8 s | 28.8 s | 40.18 s |
 | XMSS 2^10 | **~4.5 s** | *pending* | 1.81 s | 57.78 s | 75.64 s | 79.5 s | 117.85 s |
 
-SPHINCS+ 2^40 has no keygen figures in Blockstream's post; Coinkite's table repeats the
-SLH-DSA row. SHRINCS keygen covers the stateful (UXMSS) half only, as in both earlier
-benchmarks.
+Blockstream gives no SPHINCS+ 2^40 keygen figures; those cells repeat the SLH-DSA row, as
+SPHINCS+ keygen does the same work. SHRINCS keygen covers the stateful (UXMSS) half only, as
+in Blockstream's benchmark.
 
 ## Where the time goes
 
@@ -109,32 +107,28 @@ projected Pi Zero column uses:
 - **Overhead factors** as measured above. An in-order core may show *more* overhead than
   the out-of-order Neoverse-N1, so the swn=140 projection in particular could be low.
 
-For comparison, COLDCARD's figures work out to about 2.4 µs per block for SLH-DSA signing,
-using a 120 MHz SHA-256 hardware block. The projection says a 1 GHz ARM1176 running good
-software SHA-256 lands in the **same range as COLDCARD's hardware engine**, and roughly
-**10× faster than the 70–240 MHz microcontrollers** in Blockstream's table. That claim needs
-the measured column.
+The projection says a 1 GHz ARM1176 running good software SHA-256 signs every scheme in
+seconds, roughly **10× faster than the 70–240 MHz microcontrollers** in Blockstream's table.
+That claim needs the measured column.
 
-## Why SeedSigner differs from COLDCARD
+## What shapes SeedSigner's speed
 
-COLDCARD's speed comes from its SHA-256 peripheral, plus code that keeps WOTS chain values in
-the peripheral's registers. SeedSigner has neither. What it has:
+SeedSigner has no SHA-256 hardware, so its speed rests on three things:
 
-1. **A much faster general-purpose core.** 1 GHz, against 120 MHz for COLDCARD and
-   70–240 MHz for the devices in Blockstream's table.
+1. **A much faster general-purpose core.** 1 GHz, against 70–240 MHz for the devices in
+   Blockstream's table.
 2. **OpenSSL's ARM assembly for SHA-256.** SeedSigner OS already ships `libcrypto` for
    Python's `ssl` module, and the library loads `SHA256_Transform` from it at runtime. The
    portable C path stays as a fallback and as a cross-check. On the Neoverse-N1 in 32-bit
    mode, the OpenSSL path was only 7% faster than gcc's code (0.270 against 0.290 µs per
    block). OpenSSL's notes claim about 2× over older gcc on single-issue cores, so the real
    Pi Zero figure is an open question that `pq_bench.py compare` answers on the device.
-3. **Plenty of RAM** (512 MB). No scheme comes close to needing special memory handling.
-   COLDCARD's port had to fit large buffers within a 16 KB C stack.
+3. **Plenty of RAM** (512 MB). No scheme comes close to needing special memory handling,
+   unlike microcontrollers with a few kilobytes of stack.
 
-What it lacks, and why the swn=140 projection lags COLDCARD: the grinding loop is general C
-built on a generic SHA-256 context. COLDCARD gained most of its 11.3 s with a dedicated
-grinding routine that overlaps the digit-sum check with the hardware hash. A specialised
-loop (precomputed padding, no context copy, digit sum on the output words) is the obvious
+Why swn=140 is the slow case: the grinding loop is general C built on a generic SHA-256
+context, so each trial pays for a context copy and a digit expansion as well as one
+compression. A specialised loop (precomputed padding, no context copy, digit sum on the output words) is the obvious
 next optimisation for SeedSigner. It would change no outputs.
 
 ## Checking the results
@@ -142,9 +136,9 @@ next optimisation for SeedSigner. It would change no outputs.
 Speed is meaningless if the signatures are wrong. `pq_bench.py selftest` and
 `tests/test_pq_bench.py` check, on every build:
 
-- **KATs that match Coldcard bit for bit.** For seed `00 01 … 1f` and message `"abc"`, all
-  five schemes reproduce the public key and the SHA-256 of the signature from Coldcard's
-  `pq_bench.py`. Coldcard derived those values from x86-64 reference C.
+- **Reference vectors that match bit for bit.** For seed `00 01 … 1f` and message `"abc"`,
+  all five schemes reproduce the published public keys and signature hashes for this
+  reference code, which were derived from x86-64 reference C.
 - **An independent FIPS 205 check.** The SLH-DSA-SHA2-128s signature is byte-identical to
   the one from [`slh-dsa`][pyslh] 0.2.5, an unrelated pure-Python FIPS 205 implementation,
   and that library verifies ours.
@@ -166,7 +160,7 @@ Speed is meaningless if the signatures are wrong. `pq_bench.py selftest` and
 - **The constraint is software, not silicon.** SeedSigner's CPU cost is essentially SHA-256
   speed. That makes it easy to predict, and easy to improve with a dedicated grinding loop
   or WOTS chain function.
-- **What this does not cover**, as in the COLDCARD and Blockstream posts: choosing a
+- **What this does not cover**, as in Blockstream's post: choosing a
   post-quantum scheme for Bitcoin, any consensus change, and state management for the
   stateful schemes (XMSS, SHRINCS). State management matters even more on SeedSigner, a
   stateless device that by design forgets everything at power-off. A stateful hash-based key
@@ -200,5 +194,4 @@ Raw results for the runs in this document are in
 
 [bs]: https://blog.blockstream.com/hardware-wallets-post-quantum-signatures/
 [ccblog]: https://blog.coinkite.com/coldcard-post-quantum-signature-benchmarks/
-[ccpr]: https://github.com/Coldcard/firmware/pull/882
 [pyslh]: https://github.com/colinxu2020/slhdsa
