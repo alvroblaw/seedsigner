@@ -237,3 +237,71 @@ def test_benchmark_workload_matches_coldcard(pq):
     sk, pk = pq.shrincs_l_keygen(pq_bench.seed_i(0, 0x30))
     sig, _ = pq.shrincs_l_sign(sk, 0, pq_bench.msg_i(0), 140)
     assert pq_bench.shrincs_trials(sig) == 2129820
+
+
+RUN_ON_DEVICE = os.path.join(PQ_DIR, "run_on_device.sh")
+
+
+def run_script(*args, env=None):
+    full_env = dict(os.environ, **(env or {}))
+    for var in ("SEEDSIGNER_DIR", "REMOTE_DIR", "TARGET", "DRY_RUN"):
+        if env is None or var not in env:
+            full_env.pop(var, None)
+    return subprocess.run(["sh", RUN_ON_DEVICE, *args], capture_output=True, text=True, env=full_env)
+
+
+def test_run_on_device_defaults(tmp_path):
+    proc = run_script("--dry-run")
+    assert proc.returncode == 0, proc.stderr
+    out = proc.stdout
+    assert "+ ssh root@seedsigner.local mkdir -p /mnt/data/pq_bench" in out
+    assert "make -s TARGET=pi0" in out
+    assert "-v %s:/src" % os.path.realpath(PQ_DIR) in out
+    assert "cd /mnt/data/pq_bench && python3 pq_bench.py all --iters 3 --json results.json" in out
+
+
+def test_run_on_device_custom_remote_dir():
+    proc = run_script("--dry-run", "--remote-dir", "/mnt/data/bench2", "root@10.55.0.1", "selftest")
+    assert proc.returncode == 0, proc.stderr
+    assert "+ ssh root@10.55.0.1 mkdir -p /mnt/data/bench2" in proc.stdout
+    assert "root@10.55.0.1:/mnt/data/bench2/" in proc.stdout
+    assert "cd /mnt/data/bench2 && python3 pq_bench.py selftest" in proc.stdout
+    assert "/mnt/data/pq_bench" not in proc.stdout
+
+
+def test_run_on_device_custom_seedsigner_dir(tmp_path):
+    bench = tmp_path / "my seedsigner" / "tools" / "pq_bench"
+    bench.mkdir(parents=True)
+    for name in ("pq_bench.py", "Makefile"):
+        (bench / name).write_text("")
+    proc = run_script("--dry-run", "--seedsigner-dir=%s" % (tmp_path / "my seedsigner"))
+    assert proc.returncode == 0, proc.stderr
+    assert "-v %s:/src" % bench in proc.stdout
+    assert "%s/pq_bench.py" % bench in proc.stdout
+
+
+def test_run_on_device_env_vars_still_work():
+    proc = run_script("--dry-run", env={"REMOTE_DIR": "/tmp/pqb", "TARGET": "pi02w"})
+    assert proc.returncode == 0, proc.stderr
+    assert "mkdir -p /tmp/pqb" in proc.stdout
+    assert "make -s TARGET=pi02w" in proc.stdout
+
+
+@pytest.mark.parametrize("args, message", [
+    (["--seedsigner-dir", "/nonexistent/seedsigner"], "no tools/pq_bench found in SeedSigner dir: /nonexistent/seedsigner"),
+    (["--remote-dir", "relative/dir"], "remote dir must be an absolute path: relative/dir"),
+    (["--remote-dir", "/mnt/data/a;rm -rf x"], "remote dir may only contain"),
+    (["--target", "pi4"], "unsupported target 'pi4'"),
+    (["--remote-dir"], "--remote-dir needs a directory"),
+    (["--bogus"], "unknown option: --bogus"),
+])
+def test_run_on_device_rejects_bad_options(args, message):
+    proc = run_script("--dry-run", *args)
+    assert proc.returncode == 2
+    assert message in proc.stderr
+
+
+def test_run_on_device_help():
+    proc = run_script("--help")
+    assert proc.returncode == 0
+    assert "--seedsigner-dir DIR" in proc.stdout and "--remote-dir DIR" in proc.stdout

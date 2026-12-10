@@ -77,8 +77,21 @@ cd tools/pq_bench
 
 The script builds `build/pi0/libpqbench.so` inside a Raspbian (ARMv6, glibc, hard-float)
 container, copies it with the two Python files to `/mnt/data/pq_bench`, and stops the
-SeedSigner app during the run. It then copies `results.json` back. For a Pi Zero 2 W,
-set `TARGET=pi02w`.
+SeedSigner app during the run. It then copies `results.json` back.
+
+Both locations are configurable. Put options before the host:
+
+| Option | Environment | Default | Meaning |
+|---|---|---|---|
+| `-s`, `--seedsigner-dir DIR` | `SEEDSIGNER_DIR` | checkout holding the script | local SeedSigner checkout; its `tools/pq_bench` is built and copied |
+| `-r`, `--remote-dir DIR` | `REMOTE_DIR` | `/mnt/data/pq_bench` | absolute directory on the device |
+| `-t`, `--target TARGET` | `TARGET` | `pi0` | `pi0` (Pi Zero / Zero W) or `pi02w` (Pi Zero 2 W) |
+| `-n`, `--dry-run` | `DRY_RUN=1` | off | print the commands instead of running them |
+
+```sh
+./run_on_device.sh --seedsigner-dir ~/src/seedsigner --remote-dir /mnt/data/bench \
+    root@10.55.0.1 all --iters 3 --json results.json
+```
 
 A Pi Zero running Raspberry Pi OS Lite works too, and is the same SoC as a SeedSigner.
 Copy the directory over, then run `make TARGET=pi0` and `python3 pq_bench.py all` on the board.
