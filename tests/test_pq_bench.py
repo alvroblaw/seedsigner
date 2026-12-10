@@ -1,0 +1,183 @@
+"""
+Tests for the experimental post-quantum signature benchmark in tools/pq_bench.
+
+libpqbench.so is compiled into a temporary directory. The tests are skipped when
+no C toolchain is available, so the rest of the suite is unaffected.
+"""
+import hashlib
+import os
+import shutil
+import subprocess
+import sys
+
+import pytest
+
+PQ_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools", "pq_bench")
+sys.path.insert(0, PQ_DIR)
+
+import pq_bench  # noqa: E402
+import pqbench  # noqa: E402
+
+SEED = bytes(range(32))
+MSG = b"abc"
+
+
+@pytest.fixture(scope="module")
+def lib_path(tmp_path_factory):
+    if shutil.which("make") is None or (shutil.which("cc") is None and shutil.which("gcc") is None):
+        pytest.skip("C toolchain not available")
+    out = tmp_path_factory.mktemp("pqbench-build")
+    subprocess.run(["make", "-s", "-C", PQ_DIR, "OUT=%s" % out], check=True)
+    return str(out / "libpqbench.so")
+
+
+@pytest.fixture(scope="module")
+def pq(lib_path):
+    lib = pqbench.PQBench(lib_path)
+    lib.set_backend(pqbench.BACKEND_PORTABLE)
+    return lib
+
+
+def kat(name):
+    return next(k for k in pq_bench.KATS if k[0] == name)
+
+
+def assert_kat(name, pk, sig):
+    _, sig_len, pk_hex, sig_sha = kat(name)
+    assert len(sig) == sig_len
+    assert pk.hex() == pk_hex
+    assert hashlib.sha256(sig).hexdigest() == sig_sha
+
+
+def flip(sig, pos=None):
+    b = bytearray(sig)
+    b[len(b) // 2 if pos is None else pos] ^= 0x01
+    return bytes(b)
+
+
+def test_sha256_matches_hashlib(pq):
+    assert pq.selftest() == 0
+    for n in (0, 1, 55, 56, 63, 64, 65, 112, 119, 120, 128, 1000):
+        data = os.urandom(n)
+        assert pq.sha256(data) == hashlib.sha256(data).digest()
+
+
+def test_compression_counter_counts_blocks(pq):
+    pq.reset_compress_count()
+    pq.sha256(b"x" * 112)  # 112 bytes + padding = 2 blocks
+    assert pq.compress_count() == 2
+
+
+def test_slh_dsa_sha2_128s_kat(pq):
+    sk, pk = pq.slh_keygen(SEED, True)
+    sig = pq.slh_sign(sk, MSG, True)
+    assert_kat("SLH-DSA-SHA2-128s", pk, sig)
+    assert pq.slh_verify(pk, MSG, sig, True)
+    assert not pq.slh_verify(pk, MSG, flip(sig), True)
+    assert not pq.slh_verify(pk, b"abd", sig, True)
+
+
+def test_sphincs_2_40_kat(pq):
+    sk, pk = pq.slh_keygen(SEED, False)
+    sig = pq.slh_sign(sk, MSG, False)
+    assert_kat("SPHINCS+ 2^40", pk, sig)
+    assert pq.slh_verify(pk, MSG, sig, False)
+    assert not pq.slh_verify(pk, MSG, flip(sig), False)
+    # A 2^40 signature is not a valid SLH-DSA-SHA2-128s signature.
+    assert not pq.slh_verify(pk, MSG, sig, True)
+
+
+def test_shrincs_l_kat_and_state_advance(pq):
+    sk, pk = pq.shrincs_l_keygen(SEED)
+    sig, q = pq.shrincs_l_sign(sk, 0, MSG, 96)
+    assert q == 1
+    assert_kat("SHRINCS-L (swn=96)", pk, sig)
+    assert pq.shrincs_l_verify(pk, MSG, sig, 96)
+    assert not pq.shrincs_l_verify(pk, MSG, flip(sig), 96)
+    assert not pq.shrincs_l_verify(pk, MSG, sig, 140)
+
+    sig2, q2 = pq.shrincs_l_sign(sk, q, b"second", 96)
+    assert q2 == 2
+    assert len(sig2) == len(sig) + 16  # one more auth-path node per leaf in the unbalanced tree
+    assert pq.shrincs_l_verify(pk, b"second", sig2, 96)
+
+
+def test_shrincs_l_swn140_verifies(pq):
+    sk, pk = pq.shrincs_l_keygen(pq_bench.seed_i(0, 0x30))
+    sig, q = pq.shrincs_l_sign(sk, 0, MSG, 140)
+    assert q == 1 and len(sig) == 1092
+    assert pq.shrincs_l_verify(pk, MSG, sig, 140)
+    assert pq_bench.shrincs_trials(sig) >= 1
+
+
+def test_shrincs_b_kat(pq):
+    sk, pk = pq.shrincs_b_keygen(SEED)
+    sig, q = pq.shrincs_b_sign(sk, 0, MSG, 2040)
+    assert q == 1
+    assert_kat("SHRINCS-B", pk, sig)
+    assert pq.shrincs_b_verify(pk, MSG, sig, 2040)
+    assert not pq.shrincs_b_verify(pk, MSG, flip(sig), 2040)
+
+
+@pytest.mark.parametrize("length_delta", [-17, -1, 1, 16])
+def test_shrincs_verify_rejects_malformed_length(pq, length_delta):
+    sk, pk = pq.shrincs_b_keygen(SEED)
+    sig, _ = pq.shrincs_b_sign(sk, 0, MSG, 2040)
+    bad = sig[:length_delta] if length_delta < 0 else sig + b"\0" * length_delta
+    assert not pq.shrincs_b_verify(pk, MSG, bad, 2040)
+
+
+def test_xmss_kat_and_index_advance(pq):
+    sk, pk = pq.xmss_keygen(SEED)
+    sig, sk_next = pq.xmss_sign(sk, MSG)
+    assert_kat("XMSS 2^10", pk, sig)
+    assert pq.xmss_verify(pk, MSG, sig)
+    assert not pq.xmss_verify(pk, MSG, flip(sig))
+    assert not pq.xmss_verify(pk, MSG, sig[:-1])
+
+    assert sk_next != sk
+    sig2, _ = pq.xmss_sign(sk_next, MSG)
+    assert sig2 != sig  # leaf index advanced, so a different one-time key signed
+    assert pq.xmss_verify(pk, MSG, sig2)
+
+
+def test_openssl_backend_is_bit_exact(pq):
+    if not pq.backend_available(pqbench.BACKEND_OPENSSL):
+        pytest.skip("OpenSSL libcrypto not available")
+    pq.set_backend(pqbench.BACKEND_OPENSSL)
+    try:
+        assert pq.selftest() == 0
+        sk, pk = pq.shrincs_l_keygen(SEED)
+        sig, _ = pq.shrincs_l_sign(sk, 0, MSG, 96)
+        assert_kat("SHRINCS-L (swn=96)", pk, sig)
+        sk, pk = pq.xmss_keygen(SEED)
+        sig, _ = pq.xmss_sign(sk, MSG)
+        assert_kat("XMSS 2^10", pk, sig)
+    finally:
+        pq.set_backend(pqbench.BACKEND_PORTABLE)
+
+
+def test_input_validation(pq):
+    with pytest.raises(ValueError):
+        pq.slh_keygen(b"short")
+    with pytest.raises(ValueError):
+        pq.shrincs_l_sign(b"\0" * 96, 0, MSG, swn=97)
+    with pytest.raises(ValueError):
+        pq.shrincs_b_sign(b"\0" * 96, 0, MSG, swn=96)
+    with pytest.raises(pqbench.PQBenchError):
+        pq.set_backend(99)
+
+
+def test_cli_selftest(lib_path):
+    proc = subprocess.run([sys.executable, os.path.join(PQ_DIR, "pq_bench.py"), "selftest",
+                           "--backend", "portable", "--lib", lib_path],
+                          capture_output=True, text=True)
+    assert proc.returncode == 0, proc.stderr
+    assert "ALL 5 REFERENCE KATs PASSED" in proc.stdout
+
+
+def test_cli_rejects_unknown_mode(lib_path):
+    proc = subprocess.run([sys.executable, os.path.join(PQ_DIR, "pq_bench.py"), "bogus",
+                           "--lib", lib_path], capture_output=True, text=True)
+    assert proc.returncode == 2
+    assert "invalid choice" in proc.stderr
