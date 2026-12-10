@@ -123,8 +123,8 @@ The raw results are in
 
 ## Hardware test plan
 
-The plan is to test every board SeedSigner supports, as the hardware becomes available.
-The boards and images are the ones SeedSigner OS builds for:
+The plan is to test every board SeedSigner supports or is being ported to, as the hardware
+becomes available. The Raspberry Pi boards are the ones SeedSigner OS builds images for:
 
 | Board | SeedSigner OS image | Library target | Status |
 |---|---|---|---|
@@ -135,7 +135,24 @@ The boards and images are the ones SeedSigner OS builds for:
 | Raspberry Pi 2 Model B | `pi2` | `pi0` | planned |
 | Raspberry Pi 4 Model B | `pi4` | `pi0` | planned |
 
-For each board, the final run will:
+The microcontrollers are the targets of SeedSigner's MicroPython port: the ESP32-P4 is its
+initial target, and the ESP32-S3 and RP2350 are candidates for a stripped-down, low-cost
+SeedSigner, as described in [kdmukai-bot's benchmark][kd]:
+
+| Chip | Core | Status |
+|---|---|---|
+| ESP32-P4 | dual-core RISC-V, 400 MHz | planned; needs a firmware port |
+| ESP32-S3 | dual-core Xtensa LX7, 240 MHz | planned; needs a firmware port |
+| RP2350 | dual-core Cortex-M33 (or Hazard3 RISC-V), 150 MHz | planned; needs a firmware port |
+
+These chips run no Linux, so `run_on_device.sh` and the Python `ctypes` harness cannot run on
+them. The vendored C code and the reference KATs carry over unchanged. Each chip needs a
+small firmware harness that runs the same workload: the same seeds, messages and cold mode,
+with the KATs checked on the device before any timing counts. On these chips the SHA-256
+backend matters most: all three chips have a SHA-256 hardware accelerator, so each will be
+measured with software and with hardware SHA-256.
+
+For each Raspberry Pi board, the final run will:
 
 - use a SeedSigner OS development image, so that the kernel, glibc and OpenSSL are the ones
   SeedSigner ships;
