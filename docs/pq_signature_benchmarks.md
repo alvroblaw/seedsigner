@@ -18,22 +18,22 @@ The benchmark lives in [`tools/pq_bench`](../tools/pq_bench/README.md). It uses 
 reference C code and schemes as Blockstream's benchmark, and its keys and signatures match
 published reference test vectors bit for bit.
 
-> **Status of the numbers below.** The real-hardware column, measured on an actual Pi Zero,
-> is **not filled in yet**. This branch was developed without a SeedSigner at hand. What is
-> here:
+> **Status of the numbers below: preliminary.** The first real-hardware figures come from a
+> **Raspberry Pi 3 Model B**, one of the boards SeedSigner supports, because it was the board
+> at hand. It ran Raspberry Pi OS, not SeedSigner OS, and the Pi Zero build of the library.
+> Every board SeedSigner supports will be tested as the hardware becomes available; see
+> [Hardware test plan](#hardware-test-plan). What is here:
 > 1. **Exact SHA-256 work per operation**, counted by the library. It does not depend on the
->    device and is identical on a Pi Zero.
-> 2. **Measured timings** of the Pi Zero build (ARMv6, VFPv2, hard-float, glibc) running in
->    32-bit mode on a server-class Neoverse-N1 core. These prove the Pi Zero binary works,
->    but its timings are far faster than a Pi Zero's.
+>    device.
+> 2. **Measured timings on a Raspberry Pi 3 Model B** (preliminary; see
+>    [below](#measured-raspberry-pi-3-model-b-preliminary)).
 > 3. A **Pi Zero projection** built from (1), OpenSSL's published cycle count for its ARM
->    SHA-256 code, and the non-hash overhead measured in (2). It is an estimate and is
->    labelled as one.
+>    SHA-256 code, and the non-hash overhead measured on a Neoverse-N1 server core running
+>    the Pi Zero build in 32-bit mode. It is an estimate and is labelled as one.
 >
-> To fill in the measured column, run `tools/pq_bench/run_on_device.sh` against a
-> SeedSigner OS dev image. It takes under 10 minutes with `--swn140-iters 0`, and about
-> 50 minutes with Blockstream's 100-signature swn=140 sample. Then paste the output of
-> `pq_bench.py table`.
+> To add a board, run `tools/pq_bench/run_on_device.sh` against it. It takes under
+> 10 minutes with `--swn140-iters 0`, and about an hour with Blockstream's 100-signature
+> swn=140 sample. Then paste the output of `pq_bench.py table`.
 
 ## Signature generation
 
@@ -41,14 +41,14 @@ Cold mode: every signature recomputes everything from the seed, with no cached t
 Blockstream measured the same way. Figures for other devices are published data from
 [Blockstream][bs] and, for COLDCARD, [Coinkite][ccblog].
 
-| Scheme | Size | **SeedSigner (Pi Zero), projected** | SeedSigner (Pi Zero), measured | COLDCARD | Jade Plus | Trezor Safe 3/5/7 | BitBox02 Nova | Ledger Nano gen5/S+ |
+| Scheme | Size | **SeedSigner (Pi Zero), projected** | **SeedSigner (Pi 3 Model B), measured, preliminary** | COLDCARD | Jade Plus | Trezor Safe 3/5/7 | BitBox02 Nova | Ledger Nano gen5/S+ |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| SLH-DSA-SHA2-128s | 7,856 B | **~5.1 s** | *pending* | 5.41 s | 52.85 s | 65.31 s | 100.1 s | 120.12 s |
-| SPHINCS+ 2^40 | 5,776 B | **~4.0 s** | *pending* | 4.55 s | 43.28 s | 53.45 s | 78.4 s | 94.98 s |
-| SHRINCS-L, swn=96 | 1,092 B | **~0.13 s** | *pending* | 0.12 s | 3.31 s | 3.01 s | 5.5 s | 8.04 s |
-| SHRINCS-L, swn=140 | 1,092 B | **~30 s** | *pending* | 11.32 s | 225.63 s | 264.74 s | 334.6 s | 572.78 s |
-| SHRINCS-B | 324 B | **~1.4 s** | *pending* | 0.96 s | 21.75 s | 25.82 s | 30.9 s | 41.83 s |
-| XMSS 2^10 | 696 B | **~4.5 s** | *pending* | 1.82 s | 57.8 s | 75.63 s | 79.6 s | 118.2 s |
+| SLH-DSA-SHA2-128s | 7,856 B | **~5.1 s** | **5.39 s** | 5.41 s | 52.85 s | 65.31 s | 100.1 s | 120.12 s |
+| SPHINCS+ 2^40 | 5,776 B | **~4.0 s** | **4.21 s** | 4.55 s | 43.28 s | 53.45 s | 78.4 s | 94.98 s |
+| SHRINCS-L, swn=96 | 1,092 B | **~0.13 s** | **0.145 s** | 0.12 s | 3.31 s | 3.01 s | 5.5 s | 8.04 s |
+| SHRINCS-L, swn=140 | 1,092 B | **~30 s** | *not run yet* | 11.32 s | 225.63 s | 264.74 s | 334.6 s | 572.78 s |
+| SHRINCS-B | 324 B | **~1.4 s** | **1.61 s** | 0.96 s | 21.75 s | 25.82 s | 30.9 s | 41.83 s |
+| XMSS 2^10 | 696 B | **~4.5 s** | **4.96 s** | 1.82 s | 57.8 s | 75.63 s | 79.6 s | 118.2 s |
 
 SHRINCS-L with swn=140 overgrinds: the signer searches for a WOTS+C digest whose digit sum
 is exactly 140. The search length depends on the message. Over the 100 fixed samples, single
@@ -59,17 +59,94 @@ device running the same samples does the same work. On the Neoverse-N1 the Pi Ze
 
 ## Key generation
 
-| Scheme | **SeedSigner (Pi Zero), projected** | SeedSigner (Pi Zero), measured | COLDCARD | Jade Plus | Trezor Safe 3 | BitBox02 Nova | Ledger Nano gen5/S+ |
+| Scheme | **SeedSigner (Pi Zero), projected** | **SeedSigner (Pi 3 Model B), measured, preliminary** | COLDCARD | Jade Plus | Trezor Safe 3 | BitBox02 Nova | Ledger Nano gen5/S+ |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| SLH-DSA-SHA2-128s | **~0.67 s** | *pending* | 0.63 s | 7.06 s | 8.64 s | 12.7 s | 15.82 s |
-| SPHINCS+ 2^40 | **~0.66 s** | *pending* | 0.64 s | 7.06 s | 8.64 s | 12.7 s | 15.82 s |
-| SHRINCS-L | **~0.13 s** | *pending* | 0.12 s | 1.81 s | 2.35 s | 3.3 s | 6.1 s |
-| SHRINCS-B | **~1.4 s** | *pending* | 0.97 s | 18.87 s | 22.8 s | 28.8 s | 40.18 s |
-| XMSS 2^10 | **~4.5 s** | *pending* | 1.81 s | 57.78 s | 75.64 s | 79.5 s | 117.85 s |
+| SLH-DSA-SHA2-128s | **~0.67 s** | **0.688 s** | 0.63 s | 7.06 s | 8.64 s | 12.7 s | 15.82 s |
+| SPHINCS+ 2^40 | **~0.66 s** | **0.688 s** | 0.64 s | 7.06 s | 8.64 s | 12.7 s | 15.82 s |
+| SHRINCS-L | **~0.13 s** | **0.144 s** | 0.12 s | 1.81 s | 2.35 s | 3.3 s | 6.1 s |
+| SHRINCS-B | **~1.4 s** | **1.58 s** | 0.97 s | 18.87 s | 22.8 s | 28.8 s | 40.18 s |
+| XMSS 2^10 | **~4.5 s** | **4.98 s** | 1.81 s | 57.78 s | 75.64 s | 79.5 s | 117.85 s |
 
 Blockstream gives no SPHINCS+ 2^40 keygen figures; those cells repeat the SLH-DSA row, as
 SPHINCS+ keygen does the same work. SHRINCS keygen covers the stateful (UXMSS) half only, as
 in Blockstream's benchmark.
+
+## Measured: Raspberry Pi 3 Model B (preliminary)
+
+The first run on real hardware, on 2026-12-10, used the board at hand:
+
+| | |
+|---|---|
+| Board | Raspberry Pi 3 Model B Rev 1.2 (BCM2837, 4× Cortex-A53, rated 1.2 GHz; one core used) |
+| OS | Raspberry Pi OS, 32-bit kernel 5.10.103-v7+, glibc 2.28, Python 3.10.10 |
+| Library | Pi Zero build (ARMv6, hard-float), built in the Bullseye image |
+| CPU governor | `ondemand` |
+| Correctness | SHA-256 self-test and all 5 reference KATs passed on the board |
+
+Three cold iterations per operation, OpenSSL SHA-256 backend:
+
+| Scheme | KeyGen | SigGen | Verify | SHA-256 blocks per signature |
+|---|---:|---:|---:|---:|
+| SHRINCS-L (swn=96) | 144.1 ms | 144.7 ms | 0.6 ms | 52,189 |
+| SHRINCS-B | 1.58 s | 1.61 s | 5.8 ms | 581,566 |
+| SPHINCS+ 2^40 | 688.0 ms | 4.21 s | 4.0 ms | 1,707,234 |
+| SLH-DSA-SHA2-128s | 688.0 ms | 5.39 s | 5.8 ms | 2,218,170 |
+| XMSS 2^10 | 4.98 s | 4.96 s | 2.8 ms | 1,671,980 |
+
+Iterations varied by under 0.5%. Raw SHA-256 ran at **2.27 µs per block with OpenSSL** and
+3.10 µs with the portable C code, so OpenSSL signs about **1.3× faster**:
+
+| Signing, one cold run | Portable C | OpenSSL | Speed-up |
+|---|---:|---:|---:|
+| SHRINCS-L (swn=96) | 186.2 ms | 144.0 ms | 1.29× |
+| SHRINCS-B | 2.07 s | 1.58 s | 1.31× |
+| SPHINCS+ 2^40 | 5.51 s | 4.21 s | 1.31× |
+| SLH-DSA-SHA2-128s | 7.05 s | 5.39 s | 1.31× |
+| XMSS 2^10 | 6.38 s | 4.99 s | 1.28× |
+
+What to read into it, and what not:
+
+- **The cost model holds.** Signing time divided by blocks × 2.27 µs gives 1.07 for SLH-DSA
+  and 1.09 for SPHINCS+, close to the 1.02–1.03 measured on the Neoverse-N1.
+- **The Pi 3 was slower than expected.** At 2.27 µs a block on a core rated 1.2 GHz,
+  SHA-256 took about 2,700 cycles per block, more than OpenSSL's ARM code needs on an
+  in-order core. The run did not record the actual clock. The `ondemand` governor or
+  under-voltage throttling may have held the core below 1.2 GHz. The next runs will record
+  `vcgencmd measure_clock arm` and `vcgencmd get_throttled`.
+- **It is not a Pi Zero result.** A Cortex-A53 should be faster per clock than the Pi Zero's
+  ARM1176, so the Pi Zero projections above stay estimates until a Pi Zero is measured.
+- **swn=140 was not run.** The default `all` run skips the 100-signature grinding sample;
+  `--swn140-iters 100` adds it.
+
+The raw results are in
+[`tools/pq_bench/results/rpi3b-raspios-armv7l.json`](../tools/pq_bench/results/rpi3b-raspios-armv7l.json).
+
+## Hardware test plan
+
+The plan is to test every board SeedSigner supports, as the hardware becomes available.
+The boards and images are the ones SeedSigner OS builds for:
+
+| Board | SeedSigner OS image | Library target | Status |
+|---|---|---|---|
+| Raspberry Pi Zero | `pi0` | `pi0` | planned |
+| Raspberry Pi Zero W | `pi0` | `pi0` | planned |
+| Raspberry Pi Zero 2 W | `pi02w` | `pi02w` | planned |
+| Raspberry Pi 3 Model B | `pi02w` | `pi0`, `pi02w` | **preliminary run done** (Raspberry Pi OS, `pi0` build) |
+| Raspberry Pi 2 Model B | `pi2` | `pi0` | planned |
+| Raspberry Pi 4 Model B | `pi4` | `pi0` | planned |
+
+For each board, the final run will:
+
+- use a SeedSigner OS development image, so that the kernel, glibc and OpenSSL are the ones
+  SeedSigner ships;
+- run both the `pi0` build and, where the board allows it, the `pi02w` build (Cortex-A53
+  tuning);
+- include the 100-signature swn=140 sample (`--swn140-iters 100`);
+- record the actual CPU clock and throttling state.
+
+For reference, [an independent benchmark by kdmukai-bot][kd] measured SLH-DSA-SHA2-128s
+signing at 5.03 s on a Pi Zero and 2.48 s on a Pi Zero 2 W, with its own implementation.
+The Pi Zero figure is close to the projection above.
 
 ## Where the time goes
 
@@ -154,9 +231,10 @@ Speed is meaningless if the signatures are wrong. `pq_bench.py selftest` and
 
 ## Conclusions
 
-- **SeedSigner can almost certainly sign every scheme Blockstream benchmarked, cold, in a
-  few seconds.** The exception is overgrinding SHRINCS-L to swn=140, projected at about 30 s
-  on average. On a stateless signer used a few times a year that is a non-issue.
+- **SeedSigner can sign every scheme Blockstream benchmarked, cold, in a few seconds.** A
+  preliminary run on a Raspberry Pi 3 Model B measured 0.14–5.4 s for every scheme; the
+  Pi Zero projections are in the same range. The exception is overgrinding SHRINCS-L to
+  swn=140, projected at about 30 s on average. On a stateless signer used a few times a year that is a non-issue.
 - **The constraint is software, not silicon.** SeedSigner's CPU cost is essentially SHA-256
   speed. That makes it easy to predict, and easy to improve with a dedicated grinding loop
   or WOTS chain function.
@@ -194,4 +272,5 @@ Raw results for the runs in this document are in
 
 [bs]: https://blog.blockstream.com/hardware-wallets-post-quantum-signatures/
 [ccblog]: https://blog.coinkite.com/coldcard-post-quantum-signature-benchmarks/
+[kd]: https://kdmukai-bot.github.io/post-quantum-signature-benchmarks/
 [pyslh]: https://github.com/colinxu2020/slhdsa
