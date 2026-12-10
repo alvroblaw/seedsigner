@@ -254,7 +254,7 @@ def test_run_on_device_defaults(tmp_path):
     proc = run_script("--dry-run")
     assert proc.returncode == 0, proc.stderr
     out = proc.stdout
-    assert "+ ssh root@seedsigner.local mkdir -p /mnt/data/pq_bench" in out
+    assert "root@seedsigner.local mkdir -p /mnt/data/pq_bench" in out
     assert "make -s TARGET=pi0" in out
     assert "-v %s:/src" % os.path.realpath(PQ_DIR) in out
     assert "cd /mnt/data/pq_bench && python3 pq_bench.py all --iters 3 --json results.json" in out
@@ -263,7 +263,7 @@ def test_run_on_device_defaults(tmp_path):
 def test_run_on_device_custom_remote_dir():
     proc = run_script("--dry-run", "--remote-dir", "/mnt/data/bench2", "root@10.55.0.1", "selftest")
     assert proc.returncode == 0, proc.stderr
-    assert "+ ssh root@10.55.0.1 mkdir -p /mnt/data/bench2" in proc.stdout
+    assert "root@10.55.0.1 mkdir -p /mnt/data/bench2" in proc.stdout
     assert "root@10.55.0.1:/mnt/data/bench2/" in proc.stdout
     assert "cd /mnt/data/bench2 && python3 pq_bench.py selftest" in proc.stdout
     assert "/mnt/data/pq_bench" not in proc.stdout
@@ -305,3 +305,34 @@ def test_run_on_device_help():
     proc = run_script("--help")
     assert proc.returncode == 0
     assert "--seedsigner-dir DIR" in proc.stdout and "--remote-dir DIR" in proc.stdout
+
+
+def test_run_on_device_builds_with_old_glibc_image_by_default():
+    # The bookworm image (glibc 2.36) produced a library needing GLIBC_2.34,
+    # which Raspberry Pi OS Bullseye (glibc 2.31) cannot load.
+    proc = run_script("--dry-run")
+    assert proc.returncode == 0, proc.stderr
+    assert "balenalib/raspberry-pi-debian:bullseye-build make -s TARGET=pi0" in proc.stdout
+    assert "bookworm" not in proc.stdout
+
+
+def test_run_on_device_custom_image():
+    proc = run_script("--dry-run", "--image", "example/arm-builder:1")
+    assert proc.returncode == 0, proc.stderr
+    assert "example/arm-builder:1 make -s TARGET=pi0" in proc.stdout
+
+
+def test_run_on_device_shares_one_ssh_connection():
+    proc = run_script("--dry-run", "pi@192.168.1.38")
+    assert proc.returncode == 0, proc.stderr
+    remote = [l for l in proc.stdout.splitlines() if l.startswith(("+ ssh", "+ scp"))]
+    assert len(remote) == 6
+    assert all("-o ControlMaster=auto" in l and "-o ControlPersist=120" in l for l in remote)
+
+
+def test_run_on_device_stops_app_without_seedsigner_command():
+    proc = run_script("--dry-run", "pi@192.168.1.38")
+    assert proc.returncode == 0, proc.stderr
+    assert "command -v seedsigner" in proc.stdout
+    assert "sudo -n systemctl stop seedsigner" in proc.stdout
+    assert "sudo -n systemctl start seedsigner" in proc.stdout

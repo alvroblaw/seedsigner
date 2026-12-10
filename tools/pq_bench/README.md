@@ -86,7 +86,13 @@ Both locations are configurable. Put options before the host:
 | `-s`, `--seedsigner-dir DIR` | `SEEDSIGNER_DIR` | checkout holding the script | local SeedSigner checkout; its `tools/pq_bench` is built and copied |
 | `-r`, `--remote-dir DIR` | `REMOTE_DIR` | `/mnt/data/pq_bench` | absolute directory on the device |
 | `-t`, `--target TARGET` | `TARGET` | `pi0` | `pi0` (Pi Zero / Zero W) or `pi02w` (Pi Zero 2 W) |
+| `-i`, `--image IMAGE` | `IMAGE` | `balenalib/raspberry-pi-debian:bullseye-build` | build container; Bullseye's glibc 2.31 keeps the library loadable on older Raspberry Pi OS |
 | `-n`, `--dry-run` | `DRY_RUN=1` | off | print the commands instead of running them |
+
+The script opens one shared SSH connection, so a password is asked for once (an SSH key
+avoids even that). It pauses the app with `seedsigner stop` on SeedSigner OS, or with
+`sudo -n systemctl stop seedsigner` on a Raspberry Pi OS install; if neither works it runs
+the benchmark anyway.
 
 ```sh
 ./run_on_device.sh --seedsigner-dir ~/src/seedsigner --remote-dir /mnt/data/bench \

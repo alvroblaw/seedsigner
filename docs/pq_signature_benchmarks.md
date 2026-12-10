@@ -149,7 +149,7 @@ Speed is meaningless if the signatures are wrong. `pq_bench.py selftest` and
 - **Stateful behaviour.** SHRINCS q advances and the next signature is 16 bytes longer.
   XMSS advances its leaf index and the next signature differs and verifies.
 - **The ARMv6 binary itself.** The Pi Zero build (`Tag_CPU_arch: v6KZ`, VFPv2, hard-float,
-  glibc ≥ 2.34) passes the full KAT suite on real silicon in AArch32 mode, not under an
+  glibc ≥ 2.25 when built in the default Bullseye image) passes the full KAT suite on real silicon in AArch32 mode, not under an
   emulator. All 100 swn=140 signatures from each run were verified.
 
 ## Conclusions
