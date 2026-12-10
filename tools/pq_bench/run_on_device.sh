@@ -92,7 +92,9 @@ run() {
 }
 
 # Share one SSH connection between all the ssh/scp calls (one password prompt).
-CTL_DIR=$(mktemp -d "${TMPDIR:-/tmp}/pqbench-ssh.XXXXXX")
+# Always under /tmp: a Unix socket path must fit in 104 bytes, and macOS's
+# $TMPDIR (/var/folders/...) is too long for it.
+CTL_DIR=$(mktemp -d /tmp/pqb.XXXXXX)
 SSH_OPTS="-o ControlMaster=auto -o ControlPath=$CTL_DIR/%C -o ControlPersist=120"
 cleanup() {
     [ "$DRY_RUN" = 1 ] || ssh -o ControlPath="$CTL_DIR/%C" -O exit "$HOST" 2>/dev/null || true

@@ -7,6 +7,7 @@ no C toolchain is available, so the rest of the suite is unaffected.
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -336,3 +337,15 @@ def test_run_on_device_stops_app_without_seedsigner_command():
     assert "command -v seedsigner" in proc.stdout
     assert "sudo -n systemctl stop seedsigner" in proc.stdout
     assert "sudo -n systemctl start seedsigner" in proc.stdout
+
+
+def test_run_on_device_control_socket_fits_unix_path_limit(tmp_path):
+    # macOS sets TMPDIR to a long /var/folders/... path; ssh refuses a
+    # ControlPath of 104 bytes or more.
+    long_tmp = tmp_path / ("x" * 80)
+    long_tmp.mkdir()
+    proc = run_script("--dry-run", "pi@192.168.1.38", env={"TMPDIR": str(long_tmp)})
+    assert proc.returncode == 0, proc.stderr
+    path = re.search(r"ControlPath=(\S+)", proc.stdout).group(1)
+    assert path.startswith("/tmp/pqb.")
+    assert len(path.replace("%C", "f" * 40)) < 104
