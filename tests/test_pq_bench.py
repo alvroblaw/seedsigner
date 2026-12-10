@@ -256,7 +256,7 @@ def test_run_on_device_defaults(tmp_path):
     assert proc.returncode == 0, proc.stderr
     out = proc.stdout
     assert "root@seedsigner.local mkdir -p /mnt/data/pq_bench" in out
-    assert "make -s TARGET=pi0" in out
+    assert "make -s -B TARGET=pi0" in out
     assert "-v %s:/src" % os.path.realpath(PQ_DIR) in out
     assert "cd /mnt/data/pq_bench && python3 pq_bench.py all --iters 3 --json results.json" in out
 
@@ -285,7 +285,7 @@ def test_run_on_device_env_vars_still_work():
     proc = run_script("--dry-run", env={"REMOTE_DIR": "/tmp/pqb", "TARGET": "pi02w"})
     assert proc.returncode == 0, proc.stderr
     assert "mkdir -p /tmp/pqb" in proc.stdout
-    assert "make -s TARGET=pi02w" in proc.stdout
+    assert "make -s -B TARGET=pi02w" in proc.stdout
 
 
 @pytest.mark.parametrize("args, message", [
@@ -313,14 +313,14 @@ def test_run_on_device_builds_with_old_glibc_image_by_default():
     # which Raspberry Pi OS Bullseye (glibc 2.31) cannot load.
     proc = run_script("--dry-run")
     assert proc.returncode == 0, proc.stderr
-    assert "balenalib/raspberry-pi-debian:bullseye-build make -s TARGET=pi0" in proc.stdout
+    assert "balenalib/raspberry-pi-debian:bullseye-build make -s -B TARGET=pi0" in proc.stdout
     assert "bookworm" not in proc.stdout
 
 
 def test_run_on_device_custom_image():
     proc = run_script("--dry-run", "--image", "example/arm-builder:1")
     assert proc.returncode == 0, proc.stderr
-    assert "example/arm-builder:1 make -s TARGET=pi0" in proc.stdout
+    assert "example/arm-builder:1 make -s -B TARGET=pi0" in proc.stdout
 
 
 def test_run_on_device_shares_one_ssh_connection():
@@ -349,3 +349,11 @@ def test_run_on_device_control_socket_fits_unix_path_limit(tmp_path):
     path = re.search(r"ControlPath=(\S+)", proc.stdout).group(1)
     assert path.startswith("/tmp/pqb.")
     assert len(path.replace("%C", "f" * 40)) < 104
+
+
+def test_run_on_device_always_rebuilds():
+    # A library left in build/<target> by an earlier run with another image
+    # (e.g. a bookworm build needing GLIBC_2.34) must not be reused.
+    proc = run_script("--dry-run")
+    assert proc.returncode == 0, proc.stderr
+    assert " make -s -B TARGET=pi0" in proc.stdout

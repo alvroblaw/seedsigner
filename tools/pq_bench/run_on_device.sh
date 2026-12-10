@@ -109,7 +109,7 @@ APP_START='if command -v seedsigner >/dev/null 2>&1; then seedsigner start; elif
 echo ">> seedsigner dir: $SEEDSIGNER_DIR"
 echo ">> building build/$TARGET/libpqbench.so in $IMAGE"
 run docker run --rm --platform linux/arm/v6 -u "$(id -u):$(id -g)" -v "$BENCH_DIR":/src -w /src "$IMAGE" \
-    make -s TARGET="$TARGET"
+    make -s -B TARGET="$TARGET"
 
 echo ">> copying to $HOST:$REMOTE_DIR"
 run ssh $SSH_OPTS "$HOST" "mkdir -p $REMOTE_DIR"
