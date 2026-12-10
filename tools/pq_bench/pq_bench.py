@@ -22,6 +22,7 @@ Usage (from tools/pq_bench after `make`):
   python3 pq_bench.py swn140 --iters 100  SHRINCS-L swn=140 overgrinding average
   python3 pq_bench.py compare             portable vs OpenSSL SHA-256 speedup
   python3 pq_bench.py all --json out.json everything, machine-readable results
+  python3 pq_bench.py table --json out.json   results as a markdown table
 
 EXPERIMENTAL. Not wired into the SeedSigner UI and not shipped in release images.
 """
@@ -40,7 +41,10 @@ import pqbench  # noqa: E402
 from pqbench import BACKEND_NAMES, BACKEND_OPENSSL, BACKEND_PORTABLE  # noqa: E402
 
 SEED = bytes(range(32))
-MSG = b"Blockstream PQ benchmark on SeedSigner"
+# Same benchmark message as Coldcard's harness, on purpose: with identical seeds and
+# messages, every benchmarked signature (notably the highly variable SHRINCS-L swn=140
+# grinding) does exactly the same work on both devices, so timings compare one to one.
+MSG = b"Blockstream PQ benchmark on Coldcard STM32L4S5"
 
 # Reference KATs for seed=bytes(range(32)), msg=b"abc": (name, sig_len, pk_hex, sha256(sig)_hex).
 # Identical to the KATs in Coldcard's pq_bench.py (Coldcard/firmware#882), which were
@@ -327,17 +331,54 @@ class Bench:
                 fmt_s(r["verify"]["avg_s"]) if "verify" in r else "-"))
 
 
+def _avg_cell(row, op):
+    section = row.get(op)
+    return fmt_s(section["avg_s"]) if section and "avg_s" in section else "-"
+
+
+def _blocks_cell(row):
+    blocks = (row.get("sign") or {}).get("sha256_blocks")
+    return "{:,}".format(blocks) if blocks is not None else "-"
+
+
+def markdown_table(results):
+    """Render the "run" section of a results JSON as the report's markdown table.
+
+    Missing operations or counters render as "-" so partial result files still print.
+    """
+    lines = ["| Scheme | Signature | KeyGen | SigGen | Verify | SHA-256 blocks / sign |",
+             "|---|---:|---:|---:|---:|---:|"]
+    for r in results.get("run", []):
+        size = "%d B" % r["sig_bytes"] if "sig_bytes" in r else "-"
+        lines.append("| %s | %s | %s | %s | %s | %s |" % (
+            r.get("scheme", "?"), size, _avg_cell(r, "keygen"), _avg_cell(r, "sign"),
+            _avg_cell(r, "verify"), _blocks_cell(r)))
+    return "\n".join(lines)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("mode", choices=("selftest", "hash", "run", "swn140", "compare", "all"))
+    ap.add_argument("mode", choices=("selftest", "hash", "run", "swn140", "compare", "all", "table"))
     ap.add_argument("--iters", type=int, default=3, help="samples per operation (default 3)")
     ap.add_argument("--swn140-iters", type=int, default=0,
                     help="also run SHRINCS-L swn=140 with this many signatures (run/all)")
     ap.add_argument("--backend", choices=("portable", "openssl", "best"), default="best",
                     help="SHA-256 compression backend (default: openssl when available)")
     ap.add_argument("--lib", help="path to libpqbench.so")
-    ap.add_argument("--json", help="write results to this JSON file")
+    ap.add_argument("--json", help="write results to this JSON file (table: read it)")
+    # table mode only reads --json; the other options do not apply to it.
     args = ap.parse_args(argv)
+
+    if args.mode == "table":
+        if not args.json:
+            ap.error("table mode needs --json RESULTS")
+        try:
+            with open(args.json) as f:
+                results = json.load(f)
+        except (OSError, ValueError) as e:
+            ap.error("cannot read %s: %s" % (args.json, e))
+        print(markdown_table(results))
+        return 0
 
     pq = pqbench.PQBench(args.lib)
     if args.backend == "openssl" or (args.backend == "best" and pq.backend_available(BACKEND_OPENSSL)):

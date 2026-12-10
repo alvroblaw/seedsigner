@@ -5,6 +5,7 @@ libpqbench.so is compiled into a temporary directory. The tests are skipped when
 no C toolchain is available, so the rest of the suite is unaffected.
 """
 import hashlib
+import json
 import os
 import shutil
 import subprocess
@@ -181,3 +182,58 @@ def test_cli_rejects_unknown_mode(lib_path):
                            "--lib", lib_path], capture_output=True, text=True)
     assert proc.returncode == 2
     assert "invalid choice" in proc.stderr
+
+
+def test_cli_table_renders_results(tmp_path):
+    results = {"run": [
+        {"scheme": "SHRINCS-B", "sig_bytes": 324,
+         "keygen": {"avg_s": 0.5}, "sign": {"avg_s": 1.25, "sha256_blocks": 581403},
+         "verify": {"avg_s": 0.002}},
+        {"scheme": "SHRINCS-L (swn=140)", "sig_bytes": 1092,
+         "sign": {"avg_s": 11.0, "sha256_blocks": 6746803}},
+    ]}
+    path = tmp_path / "results.json"
+    path.write_text(json.dumps(results))
+    proc = subprocess.run([sys.executable, os.path.join(PQ_DIR, "pq_bench.py"), "table", "--json", str(path)],
+                          capture_output=True, text=True)
+    assert proc.returncode == 0, proc.stderr
+    lines = proc.stdout.strip().splitlines()
+    assert lines[0].startswith("| Scheme |")
+    assert lines[2] == "| SHRINCS-B | 324 B | 500.0 ms | 1.25 s | 2.0 ms | 581,403 |"
+    assert lines[3] == "| SHRINCS-L (swn=140) | 1092 B | - | 11.00 s | - | 6,746,803 |"
+
+
+def test_cli_table_requires_json():
+    proc = subprocess.run([sys.executable, os.path.join(PQ_DIR, "pq_bench.py"), "table"],
+                          capture_output=True, text=True)
+    assert proc.returncode == 2
+    assert "table mode needs --json RESULTS" in proc.stderr
+
+
+def test_cli_table_tolerates_partial_rows(tmp_path):
+    path = tmp_path / "partial.json"
+    path.write_text(json.dumps({"run": [{"scheme": "XMSS 2^10", "keygen": {"avg_s": 2.0}}]}))
+    proc = subprocess.run([sys.executable, os.path.join(PQ_DIR, "pq_bench.py"), "table", "--json", str(path)],
+                          capture_output=True, text=True)
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout.strip().splitlines()[2] == "| XMSS 2^10 | - | 2.00 s | - | - | - |"
+
+
+def test_cli_table_reports_unreadable_json(tmp_path):
+    path = tmp_path / "broken.json"
+    path.write_text("{not json")
+    proc = subprocess.run([sys.executable, os.path.join(PQ_DIR, "pq_bench.py"), "table", "--json", str(path)],
+                          capture_output=True, text=True)
+    assert proc.returncode == 2
+    assert "cannot read" in proc.stderr and "Traceback" not in proc.stderr
+
+
+def test_benchmark_workload_matches_coldcard(pq):
+    # Same message and seed derivation as Coldcard's harness, so SHRINCS-L swn=140 grinding
+    # does identical work per sample; these trial counts are what both devices compute.
+    assert pq_bench.MSG == b"Blockstream PQ benchmark on Coldcard STM32L4S5"
+    assert pq_bench.msg_i(1) == pq_bench.MSG + b"\x01"
+    assert pq_bench.seed_i(1, 0x30)[:3] == bytes([0x30, 0x02, 0x02])
+    sk, pk = pq.shrincs_l_keygen(pq_bench.seed_i(0, 0x30))
+    sig, _ = pq.shrincs_l_sign(sk, 0, pq_bench.msg_i(0), 140)
+    assert pq_bench.shrincs_trials(sig) == 2129820
